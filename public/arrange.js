@@ -2,7 +2,7 @@ const statusLine = document.getElementById("arrange-status");
 const token = new URLSearchParams(location.search).get("invite");
 const linkParams = new URLSearchParams(location.search);
 const W = 1920, H = 900, CW = 120, CH = 38;
-let session, currentTrial, trialStart, topCard = 1, zoom = 1, timeLimitMinutes = 60, sessionStart = 0;
+let session, currentTrial, trialStart, topCard = 1, zoom = 1, timeLimitMinutes = null, sessionStart = 0;
 
 function appendEmphasis(parent, source) {
   const parts = String(source).split(/(\*\*[^*]+\*\*)/g);
@@ -212,7 +212,7 @@ async function initialise() {
     const response = await fetch("/api/config"), active = await response.json();
     if (!response.ok || !active.materials_ready || linkParams.get("profile") !== active.profile || linkParams.get("version") !== active.version) throw new Error("This link belongs to a different material version. Ask the researcher for a current link.");
     document.getElementById("study-name").textContent = "Similarity Arrangement Experiment";
-    timeLimitMinutes = active.ma_config?.time_limit_minutes || 60;
+    timeLimitMinutes = active.ma_config?.time_limit_minutes ?? null;
     const list = document.getElementById("instructions");
     for (const line of active.instructions || []) { const p = document.createElement("p"); appendEmphasis(p, line); list.append(p); }
     if (active.instruction_image) {
@@ -257,7 +257,12 @@ document.getElementById("workspace-frame").addEventListener("wheel", (event) => 
 window.addEventListener("resize", fitWorkspace);
 function updateTimer() {
   if (!sessionStart) return;
-  const seconds = Math.max(0, Math.ceil(timeLimitMinutes * 60 - (Date.now() - sessionStart) / 1000));
+  const elapsed = Math.max(0, Math.floor((Date.now() - sessionStart) / 1000));
+  if (timeLimitMinutes == null) {
+    document.getElementById("remaining-time").textContent = `${String(Math.floor(elapsed / 3600)).padStart(2,"0")}:${String(Math.floor(elapsed / 60) % 60).padStart(2,"0")}:${String(elapsed % 60).padStart(2,"0")} elapsed`;
+    return;
+  }
+  const seconds = Math.max(0, Math.ceil(timeLimitMinutes * 60 - elapsed));
   document.getElementById("remaining-time").textContent = `${String(Math.floor(seconds / 60)).padStart(2,"0")}:${String(seconds % 60).padStart(2,"0")} remaining`;
 }
 setInterval(updateTimer, 1000);

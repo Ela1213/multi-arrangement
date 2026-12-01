@@ -1,5 +1,5 @@
 {
-  "study_name": "Study 3: English word similarity arrangement (93 words)",
+  "study_name": "English word similarity arrangement (73 words; threshold pilot)",
   "ma_instructions": [
     "Welcome to the similarity arrangement experiment.",
     "Please arrange the words according to how similar they seem. You can use the **left mouse button** to select and drag items into the white circle. To select and move **multiple items** at once, click and hold, then drag across the items.",
@@ -7,7 +7,7 @@
     "Consider this example:"
   ],
   "ma_config": {
-    "time_limit_minutes": 60,
+    "time_limit_minutes": null,
     "evidence_threshold": 0.5,
     "min_subset_size": 15,
     "max_subset_size": 25,
@@ -17,7 +17,7 @@
     "evidence_weight_mode": "k2012",
     "evidence_alpha": 2,
     "use_inverse_mds": false,
-    "stop_mode": "either",
+    "stop_mode": "threshold",
     "max_trials": null,
     "subset_method": "lift_weakest"
   },
