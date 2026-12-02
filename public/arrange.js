@@ -1,5 +1,5 @@
 const statusLine = document.getElementById("arrange-status");
-const token = new URLSearchParams(location.search).get("invite");
+let token = new URLSearchParams(location.search).get("invite");
 const linkParams = new URLSearchParams(location.search);
 const W = 1920, H = 900, CW = 120, CH = 38;
 let session, currentTrial, trialStart, topCard = 1, zoom = 1, timeLimitMinutes = null, sessionStart = 0;
@@ -207,11 +207,15 @@ async function completeTask() {
   } catch (error) { setStatus(`Could not finish: ${error.message}. Reload to retry.`); }
 }
 async function initialise() {
-  if (!token || !/^[A-Za-z0-9_-]+$/.test(token)) { setStatus("This task needs an individual invitation link."); return; }
+  if (token && !/^[A-Za-z0-9_-]+$/.test(token)) { setStatus("This task needs a valid invitation link."); return; }
   try {
     const response = await fetch("/api/config"), active = await response.json();
-    if (!response.ok || !active.materials_ready || linkParams.get("profile") !== active.profile || linkParams.get("version") !== active.version) throw new Error("This link belongs to a different material version. Ask the researcher for a current link.");
+    if (!response.ok || !active.materials_ready || (token && (linkParams.get("profile") !== active.profile || linkParams.get("version") !== active.version))) throw new Error("This link belongs to a different material version. Ask the researcher for a current link.");
     document.getElementById("study-name").textContent = "Similarity Arrangement Experiment";
+    const participantInput = document.getElementById("participant-name");
+    const suppliedId = linkParams.get("PROLIFIC_PID") || linkParams.get("participant_id") || "";
+    participantInput.value = suppliedId;
+    participantInput.readOnly = Boolean(linkParams.get("PROLIFIC_PID") || token);
     timeLimitMinutes = active.ma_config?.time_limit_minutes ?? null;
     const list = document.getElementById("instructions");
     for (const line of active.instructions || []) { const p = document.createElement("p"); appendEmphasis(p, line); list.append(p); }
@@ -225,9 +229,33 @@ async function initialise() {
   } catch (error) { setStatus(`Could not start: ${error.message}`); }
 }
 document.getElementById("begin").addEventListener("click", async () => {
+  const participantInput = document.getElementById("participant-name");
+  const participantId = participantInput.value.trim();
+  if (!/^[A-Za-z0-9 _-]{1,100}$/.test(participantId)) {
+    setStatus("Enter your Prolific ID or a test name using letters, numbers, spaces, hyphens or underscores.");
+    participantInput.focus();
+    return;
+  }
   document.getElementById("begin").disabled = true;
   try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch { /* Browsers may refuse; task remains usable. */ }
   try {
+    if (!token) {
+      const response = await fetch("/api/participant/start", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ participant_id: participantId,
+          prolific_study_id: linkParams.get("STUDY_ID") || "",
+          prolific_session_id: linkParams.get("SESSION_ID") || "" }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      token = data.invite;
+      linkParams.set("invite", data.invite);
+      linkParams.set("participant_id", participantId);
+      linkParams.set("profile", data.profile);
+      linkParams.set("version", data.version);
+      history.replaceState(null, "", `/arrange?${linkParams}`);
+      participantInput.readOnly = true;
+    }
     session = await api(`/public/invites/${token}/start`, { method: "POST" });
     sessionStart = session.created_at ? new Date(session.created_at).getTime() : Date.now();
     if (!Number.isFinite(sessionStart)) sessionStart = Date.now();
@@ -263,7 +291,9 @@ function updateTimer() {
     return;
   }
   const seconds = Math.max(0, Math.ceil(timeLimitMinutes * 60 - elapsed));
-  document.getElementById("remaining-time").textContent = `${String(Math.floor(seconds / 60)).padStart(2,"0")}:${String(seconds % 60).padStart(2,"0")} remaining`;
+  document.getElementById("remaining-time").textContent = seconds === 0
+    ? "00:00 · Finish this round to end"
+    : `${String(Math.floor(seconds / 60)).padStart(2,"0")}:${String(seconds % 60).padStart(2,"0")} remaining`;
 }
 setInterval(updateTimer, 1000);
 enableMarquee(document.getElementById("workspace"));

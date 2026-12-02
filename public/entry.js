@@ -1,17 +1,6 @@
 const params = new URLSearchParams(location.search);
 const status = document.getElementById("entry-status");
 
-function pilotId() {
-  const key = "arrangement_pilot_id";
-  let id = sessionStorage.getItem(key);
-  if (!id) {
-    id = `PILOT${Array.from(crypto.getRandomValues(new Uint8Array(12)),
-      (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-    sessionStorage.setItem(key, id);
-  }
-  return id;
-}
-
 async function begin() {
   try {
     const response = await fetch("/api/config");
@@ -25,7 +14,11 @@ async function begin() {
     if (config.production && (!prolificId || !studyId || !sessionId)) {
       throw new Error("Please open the complete study link from Prolific.");
     }
-    const participantId = prolificId || params.get("participant_id") || pilotId();
+    const participantId = prolificId || params.get("participant_id") || "";
+    if (!participantId) {
+      location.replace("/arrange");
+      return;
+    }
     status.textContent = "Creating or restoring your session…";
     const startResponse = await fetch("/api/participant/start", {
       method: "POST", headers: { "content-type": "application/json" },

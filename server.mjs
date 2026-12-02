@@ -20,7 +20,7 @@ if (process.env.APP_ENV === "production" && !PUBLIC_BASE_URL.startsWith("https:/
 const MA_ORIGIN = process.env.MA_API_ORIGIN || "http://127.0.0.1:8000";
 const MA_KEY = process.env.MA_EXPERIMENTER_KEY ||
   (process.env.MA_EXPERIMENTER_KEY_FILE ? readFileSync(process.env.MA_EXPERIMENTER_KEY_FILE, "utf8").trim() : "");
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
+const ID = /^[A-Za-z0-9 _-]{1,100}$/;
 const RESEARCHER_ADMIN_KEY = process.env.RESEARCHER_ADMIN_KEY || "";
 if (process.env.APP_ENV === "production" && !RESEARCHER_ADMIN_KEY) throw new Error("RESEARCHER_ADMIN_KEY is required in production");
 const attempts = new Map();
