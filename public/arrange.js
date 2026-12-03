@@ -1,8 +1,9 @@
 const statusLine = document.getElementById("arrange-status");
 let token = new URLSearchParams(location.search).get("invite");
 const linkParams = new URLSearchParams(location.search);
-const W = 1920, H = 900, CW = 120, CH = 38;
+const W = 1920, H = 1040, CW = 120, CH = 38;
 let session, currentTrial, trialStart, topCard = 1, zoom = 1, timeLimitMinutes = null, sessionStart = 0;
+let participantId = "";
 
 function appendEmphasis(parent, source) {
   const parts = String(source).split(/(\*\*[^*]+\*\*)/g);
@@ -35,6 +36,18 @@ function shuffle(items, random) {
   return result;
 }
 function spreadSlots(count, seed) {
+  if (count <= 73) {
+    const slots = [];
+    for (let row = 0; row < 16; row++) {
+      const y = 105 + row * 55;
+      const circleEdge = W / 2 - Math.sqrt(Math.max(0, 465 ** 2 - (y - H / 2) ** 2));
+      const inner = circleEdge - 145;
+      for (const x of [inner - 180, inner, W - inner, W - inner + 180]) slots.push({ x, y });
+    }
+    for (const x of [600, 780, 960, 1140, 1320]) slots.push({ x, y: 25 });
+    for (const x of [690, 870, 1050, 1230]) slots.push({ x, y: 1015 });
+    return shuffle(slots.slice(0, count), seededRandom(seed));
+  }
   const random = seededRandom(seed);
   // Evenly spaced staggered slots in a narrow band around the circle.
   const candidates = [];
@@ -52,15 +65,34 @@ function spreadSlots(count, seed) {
 }
 function placeSubsetCards(cards, arena, seed) {
   const items = [...cards.children];
-  const offset = seededRandom(seed)() * Math.PI * 2;
+  const startingOffset = seededRandom(seed)() * Math.PI * 2;
   const cx = arena.offsetLeft + arena.offsetWidth / 2;
   const cy = arena.offsetTop + arena.offsetHeight / 2;
-  // The smaller subset arena leaves room above and below for complete cards.
-  const rx = 475, ry = 420;
+  // Try rotations of the ring and keep one with no overlapping labels.
+  let best, fewestOverlaps = Infinity;
+  for (let turn = 0; turn < 72; turn++) {
+    const offset = startingOffset + turn * Math.PI / 36;
+    const boxes = items.map((card, i) => {
+      const outer = items.length > 15 && i % 2 === 1;
+      const ringIndex = items.length > 15 ? Math.floor(i / 2) : i;
+      const ringCount = items.length > 15 ? Math.ceil((items.length - (outer ? 1 : 0)) / 2) : items.length;
+      const angle = offset + 2 * Math.PI * ringIndex / ringCount + (outer ? Math.PI / ringCount : 0);
+      const x = cx + (outer ? 720 : 500) * Math.cos(angle);
+      const y = cy + (outer ? 490 : 430) * Math.sin(angle);
+      return { left: x - card.offsetWidth / 2, top: y - card.offsetHeight / 2,
+        right: x + card.offsetWidth / 2, bottom: y + card.offsetHeight / 2 };
+    });
+    let overlaps = 0;
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      if (a.left < b.right + 6 && a.right + 6 > b.left && a.top < b.bottom + 6 && a.bottom + 6 > b.top) overlaps++;
+    }
+    if (overlaps < fewestOverlaps) { best = boxes; fewestOverlaps = overlaps; }
+    if (!overlaps) break;
+  }
   items.forEach((card, i) => {
-    const angle = offset + 2 * Math.PI * i / items.length;
-    card.style.left = `${Math.round(cx + rx * Math.cos(angle) - card.offsetWidth / 2)}px`;
-    card.style.top = `${Math.round(cy + ry * Math.sin(angle) - card.offsetHeight / 2)}px`;
+    card.style.left = `${Math.round(best[i].left)}px`;
+    card.style.top = `${Math.round(best[i].top)}px`;
   });
 }
 async function api(route, options = {}) {
@@ -190,8 +222,8 @@ function renderTrial(trial) {
     if (stimulus?.media_url?.startsWith("/stimuli/")) {
       const image = document.createElement("img"); image.src = stimulus.media_url; image.alt = card.title; image.className = "word-image"; card.append(image);
     } else card.textContent = card.title;
-    if (slots) { card.style.left = `${slots[place].x}px`; card.style.top = `${slots[place].y}px`; }
     makeDraggable(card, workspace); cards.append(card);
+    if (slots) { card.style.left = `${Math.round(slots[place].x - card.offsetWidth / 2)}px`; card.style.top = `${Math.round(slots[place].y - card.offsetHeight / 2)}px`; }
   });
   if (!slots) placeSubsetCards(cards, arena, `${session.session_id}:${trial.trial_index}:slots`);
   trialStart = performance.now(); zoom = 1; fitWorkspace(); updatePlacementProgress(); setStatus("");
@@ -212,10 +244,9 @@ async function initialise() {
     const response = await fetch("/api/config"), active = await response.json();
     if (!response.ok || !active.materials_ready || (token && (linkParams.get("profile") !== active.profile || linkParams.get("version") !== active.version))) throw new Error("This link belongs to a different material version. Ask the researcher for a current link.");
     document.getElementById("study-name").textContent = "Similarity Arrangement Experiment";
-    const participantInput = document.getElementById("participant-name");
-    const suppliedId = linkParams.get("PROLIFIC_PID") || linkParams.get("participant_id") || "";
-    participantInput.value = suppliedId;
-    participantInput.readOnly = Boolean(linkParams.get("PROLIFIC_PID") || token);
+    participantId = linkParams.get("PROLIFIC_PID") || linkParams.get("participant_id") ||
+      (active.production ? "" : `PILOT${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`);
+    if (!participantId) throw new Error("Open this task through the full link from Prolific or Qualtrics.");
     timeLimitMinutes = active.ma_config?.time_limit_minutes ?? null;
     const list = document.getElementById("instructions");
     for (const line of active.instructions || []) { const p = document.createElement("p"); appendEmphasis(p, line); list.append(p); }
@@ -229,13 +260,6 @@ async function initialise() {
   } catch (error) { setStatus(`Could not start: ${error.message}`); }
 }
 document.getElementById("begin").addEventListener("click", async () => {
-  const participantInput = document.getElementById("participant-name");
-  const participantId = participantInput.value.trim();
-  if (!/^[A-Za-z0-9 _-]{1,100}$/.test(participantId)) {
-    setStatus("Enter your Prolific ID or a test name using letters, numbers, spaces, hyphens or underscores.");
-    participantInput.focus();
-    return;
-  }
   document.getElementById("begin").disabled = true;
   try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch { /* Browsers may refuse; task remains usable. */ }
   try {
@@ -254,7 +278,6 @@ document.getElementById("begin").addEventListener("click", async () => {
       linkParams.set("profile", data.profile);
       linkParams.set("version", data.version);
       history.replaceState(null, "", `/arrange?${linkParams}`);
-      participantInput.readOnly = true;
     }
     session = await api(`/public/invites/${token}/start`, { method: "POST" });
     sessionStart = session.created_at ? new Date(session.created_at).getTime() : Date.now();
